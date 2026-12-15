@@ -116,6 +116,7 @@ body::after{
   background:var(--sand);color:var(--ink);font-size:.92rem;
   transition:transform .16s var(--ease-out),background-color .2s ease}
 .btn:active{transform:scale(.97)}
+.btn.is-off{opacity:.55;cursor:default;pointer-events:none}
 .btn--ghost{background:transparent;color:var(--sand);box-shadow:inset 0 0 0 1.5px rgba(237,229,211,.55)}
 @media (hover:hover) and (pointer:fine){
   .btn:hover{transform:translateY(-2px)}
@@ -574,11 +575,6 @@ body::after{
     <h2 class="disp" id="tourTitle">Tour</h2>
   </div>
   <ol class="shows" id="shows" aria-live="polite">
-    <li class="show" id="diceShow">
-      <p class="show__date disp"><b data-dice="day">???</b><span data-dice="sub">???????</span></p>
-      <p class="show__where"><b class="disp" data-dice="place">???????????</b><span data-dice="venue">???????????</span></p>
-      <p class="show__cta"><a class="btn disp" id="diceTix" href="https://dice.fm/partner/tickets/event/ok2nqa?dice_id=11084778&amp;dice_channel=web&amp;dice_tags=organic&amp;dice_campaign=Crunchy+Crunchy+LLC&amp;dice_feature=mio_marketing&amp;utm_source=web&amp;utm_campaign=Crunchy+Crunchy+LLC&amp;utm_medium=mio_marketing&amp;lng=en-US" target="_blank" rel="noopener">Tickets</a></p>
-    </li>
   </ol>
 </section>
 
@@ -711,16 +707,22 @@ addEventListener('scroll',()=>nav.classList.toggle('solid', scrollY > innerHeigh
 
 
 
-/* ================= tour (Bandsintown dates + the DICE ticket link) =================
-   Dates come from Bandsintown (app id from Bandsintown for Artists).
-   A show with no ticket link on Bandsintown gets the DICE link.
-   If Bandsintown has nothing, the DICE card stays: ??? until DICE is live; on Wix the backend
-   (src/backend/dice.web.js) then fills it in through window.__slaterDice. */
+/* ================= tour =================
+   SHOWS is the list typed in by hand (edit it here to add / change dates).
+   Until ON_SALE the buttons say "On sale Thu"; after that they link to tickets.
+   A show with no ticket link yet says "Coming soon".
+   Bandsintown dates are added too, unless a hand-typed show already has that date. */
+const SHOWS = [
+  { date: '2027-02-18', place: 'New York, NY',       venue: 'The Sultan Room',   tix: 'https://link.dice.fm/Ta234ea3e6ca' },
+  { date: '2027-03-03', place: 'Santa Cruz, CA',     venue: 'Felton Music Hall', tix: 'https://www.prekindle.com/promo/id/-2852527948897923825' },
+  { date: '2027-03-04', place: 'Berkeley, CA',       venue: 'Cornerstone',       tix: 'https://www.prekindle.com/promo/id/-2852527948897844183' },
+  { date: '2027-03-18', place: 'Los Angeles, CA',    venue: 'The Echo',          tix: '' },
+  { date: '2027-03-20', place: 'Salt Lake City, UT', venue: 'The Metro',         tix: '' },
+];
+const ON_SALE = Date.parse('2026-12-17T00:00:00-08:00');   // Thursday Dec 17, midnight Pacific
 const BIT_APP_ID = 'e721847ab015b76737ca527e8759e900', BIT_ARTIST = 'id_527632';
 {
   const list = document.getElementById('shows');
-  const card = document.getElementById('diceShow');
-  const DICE_URL = document.getElementById('diceTix').href;
   const M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   // read dates as written (the venue's local time), never shifted into the visitor's time zone
@@ -731,38 +733,40 @@ const BIT_APP_ID = 'e721847ab015b76737ca527e8759e900', BIT_ARTIST = 'id_527632';
     if (m[4] && m[4] + m[5] !== '0000') { const h = +m[4]; time = ` · ${(h % 12) || 12}${m[5] !== '00' ? ':'+m[5] : ''}${h < 12 ? 'am' : 'pm'}`; }
     return { key: `${m[1]}-${m[2]}-${m[3]}`, day: `${M[+m[2]-1]} ${+m[3]}`, sub: `${wk} ${m[1]}${time}` };
   };
+  const today = new Date().toLocaleDateString('en-CA', {timeZone:'America/Los_Angeles'});   // YYYY-MM-DD
+  const row = (d, place, venue, cta) => `<li class="show">
+          <p class="show__date disp"><b>${d.day}</b><span>${d.sub}</span></p>
+          <p class="show__where"><b class="disp">${esc(place)}</b><span>${esc(venue)}</span></p>
+          <p class="show__cta">${cta}</p>
+        </li>`;
+  const tixBtn = href => `<a class="btn disp" href="${esc(href)}" target="_blank" rel="noopener">Tickets</a>`;
+  const off = label => `<span class="btn disp is-off" aria-disabled="true">${label}</span>`;
 
-  // the DICE card (used only when Bandsintown has no dates)
-  const set = (k, v) => { const el = card.querySelector(`[data-dice="${k}"]`); if (el && v) el.textContent = v; };
-  const fillDice = ev => {
-    if (!ev || !ev.live) return;
-    const d = parts(ev.startDate); if (d) { set('day', d.day); set('sub', d.sub); }
-    set('place', [ev.city, ev.region].filter(Boolean).join(', ') || ev.name);
-    set('venue', ev.venue);
-    card.classList.add('is-live');
+  let manual = SHOWS.filter(s => s.date >= today).map(s => ({ key: s.date, html: row(parts(s.date), s.place, s.venue,
+    !s.tix ? off('Coming soon') : Date.now() < ON_SALE ? off('On sale Thu') : tixBtn(s.tix)) }));
+  const draw = (extra = []) => {
+    const all = manual.concat(extra).sort((a, b) => a.key < b.key ? -1 : 1);
+    list.innerHTML = all.length ? all.map(x => x.html).join('')
+      : `<li class="shows__empty"><p><b class="disp">No dates on the books yet</b>New shows get announced to the list first.</p><a class="btn disp" href="#join" data-open-join>Get notified</a></li>`;
   };
-  fillDice(window.__slaterDice);
-  addEventListener('slater:dice', e => fillDice(e.detail));
+  draw();
 
   fetch(`https://rest.bandsintown.com/artists/${BIT_ARTIST}/events?app_id=${BIT_APP_ID}&date=upcoming`)
     .then(r => r.ok ? r.json() : Promise.reject(r.status))
     .then(events => {
-      if (!Array.isArray(events) || !events.length) return;      // keep the DICE card
-      list.innerHTML = events.map(e => {
-        const d = parts(e.datetime) || {day:'', sub:''}, v = e.venue || {};
+      if (!Array.isArray(events) || !events.length) return;
+      const have = new Set(manual.map(x => x.key));
+      draw(events.map(e => {
+        const d = parts(e.datetime); if (!d || have.has(d.key)) return null;
+        const v = e.venue || {};
         const place = v.location || [v.city, v.region || v.country].filter(Boolean).join(', ');
         const offers = e.offers || [];
         const tix = offers.find(o => /ticket/i.test(o.type) && o.status === 'available');
         const soldOut = !tix && offers.some(o => /ticket/i.test(o.type));
-        const href = tix ? tix.url : DICE_URL;
-        return `<li class="show">
-          <p class="show__date disp"><b>${d.day}</b><span>${d.sub}</span></p>
-          <p class="show__where"><b class="disp">${esc(place)}</b><span>${esc(v.name)}</span></p>
-          <p class="show__cta">${soldOut ? `<span class="hl disp">Sold out</span>` : `<a class="btn disp" href="${esc(href)}" target="_blank" rel="noopener">Tickets</a>`}</p>
-        </li>`;
-      }).join('');
+        return { key: d.key, html: row(d, place, v.name, soldOut ? `<span class="hl disp">Sold out</span>` : tix ? tixBtn(tix.url) : off('Coming soon')) };
+      }).filter(Boolean));
     })
-    .catch(() => {});   // network trouble: the DICE card stays
+    .catch(() => {});   // network trouble: the hand-typed list stays
 }
 
 /* ================= sign-up (our design, posts to Laylo) =================
